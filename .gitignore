@@ -1,0 +1,8 @@
+# Node.js and npm are required to run this MCP server
+node_modules/
+build/
+*.log
+.env
+.DS_Store
+Thumbs.db
+tasks.json

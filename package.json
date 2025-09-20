@@ -1,0 +1,51 @@
+{
+  "name": "practical-mcp-server",
+  "version": "1.0.0",
+  "description": "A practical Model Context Protocol server demonstrating file operations, weather data, and system information",
+  "type": "module",
+  "bin": {
+    "practical-mcp-server": "./build/index.js"
+  },
+  "scripts": {
+    "build": "tsc && chmod +x build/index.js",
+    "dev": "tsx src/index.ts",
+    "start": "node build/index.js",
+    "test": "npm run build && npx @modelcontextprotocol/inspector build/index.js",
+    "inspector": "npx @modelcontextprotocol/inspector node build/index.js"
+  },
+  "files": [
+    "build"
+  ],
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "ai",
+    "llm",
+    "integration",
+    "tools",
+    "weather",
+    "filesystem",
+    "system-info"
+  ],
+  "author": "Your Name",
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "axios": "^1.6.0",
+    "dotenv": "^17.2.2",
+    "fs-extra": "^11.2.0",
+    "node-cron": "^3.0.3",
+    "systeminformation": "^5.22.0",
+    "zod": "^3.22.0"
+  },
+  "devDependencies": {
+    "@types/fs-extra": "^11.0.4",
+    "@types/node": "^20.0.0",
+    "@types/node-cron": "^3.0.11",
+    "tsx": "^4.0.0",
+    "typescript": "^5.3.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
