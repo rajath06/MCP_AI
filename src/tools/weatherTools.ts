@@ -2,8 +2,8 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { z } from "zod";
 import axios from "axios";
 
-// Weather API configuration
-const WEATHER_API_KEY = process.env.WEATHER_API_KEY || "";
+// Weather API configuration - Fixed variable name to match .env
+const WEATHER_API_KEY = process.env.OPENWEATHER_API_KEY || "";
 const WEATHER_API_BASE = "https://api.openweathermap.org/data/2.5";
 
 // Input schemas
@@ -22,6 +22,8 @@ const WeatherAlertsSchema = z.object({
 
 // Helper functions
 async function getCoordinates(location: string): Promise<{ lat: number; lon: number; name: string }> {
+  console.error(`[Weather] Getting coordinates for: ${location}`);
+  
   // Check if location is already coordinates
   const coordMatch = location.match(/^(-?\d+\.?\d*),\s*(-?\d+\.?\d*)$/);
   if (coordMatch) {
@@ -44,7 +46,7 @@ async function getCoordinates(location: string): Promise<{ lat: number; lon: num
   return {
     lat: response.data.coord.lat,
     lon: response.data.coord.lon,
-    name: response.data.name
+    name: `${response.data.name}, ${response.data.sys.country}`
   };
 }
 
@@ -53,7 +55,34 @@ function formatTemperature(temp: number): string {
 }
 
 function formatWeatherDescription(weather: any): string {
-  return weather.map((w: any) => w.description).join(', ');
+  return weather.map((w: any) => w.description.charAt(0).toUpperCase() + w.description.slice(1)).join(', ');
+}
+
+function getUmbrellaRecommendation(weather: any): string {
+  const condition = weather[0].main.toLowerCase();
+  if (condition.includes('rain') || condition.includes('drizzle') || condition.includes('thunderstorm')) {
+    return "☔ Yes, bring an umbrella!";
+  }
+  return "☀️ No umbrella needed!";
+}
+
+function getActivitySuggestions(temp: number, weather: any, windSpeed: number): string {
+  const suggestions = [];
+  const condition = weather[0].main.toLowerCase();
+  
+  if (temp >= 20 && !condition.includes('rain')) {
+    suggestions.push('Perfect for outdoor activities like walking or picnics');
+  } else if (temp < 10) {
+    suggestions.push('Great weather for indoor activities, museums, or cozy cafes');
+  } else if (condition.includes('rain')) {
+    suggestions.push('Ideal for indoor shopping, movie theaters, or reading');
+  }
+  
+  if (windSpeed > 10) {
+    suggestions.push('Windy conditions - secure loose items if going outside');
+  }
+  
+  return suggestions.length > 0 ? suggestions.join('\n• ') : 'Check local recommendations for activities';
 }
 
 export const weatherTools = {
@@ -63,11 +92,12 @@ export const weatherTools = {
 
       // Check if API key is available
       if (!WEATHER_API_KEY) {
+        console.error("[Weather] API key not configured");
         return {
           content: [
             {
               type: "text",
-              text: "Weather API key not configured. Please set WEATHER_API_KEY environment variable with your OpenWeatherMap API key."
+              text: "❌ Weather API key not configured. Please set OPENWEATHER_API_KEY environment variable with your OpenWeatherMap API key."
             }
           ],
           isError: true
@@ -76,10 +106,13 @@ export const weatherTools = {
 
       switch (name) {
         case "get_current_weather": {
-          const { location } = CurrentWeatherSchema.parse(args);
+          console.error(`[Weather] Processing get_current_weather request for: ${args?.location}`);
           
           try {
+            const { location } = CurrentWeatherSchema.parse(args);
             const coords = await getCoordinates(location);
+            
+            console.error(`[Weather] Fetching weather data for coordinates: ${coords.lat}, ${coords.lon}`);
             
             const response = await axios.get(`${WEATHER_API_BASE}/weather`, {
               params: {
@@ -91,48 +124,58 @@ export const weatherTools = {
             });
 
             const data = response.data;
-            const weather = {
-              location: coords.name,
-              temperature: formatTemperature(data.main.temp),
-              feelsLike: formatTemperature(data.main.feels_like),
-              humidity: `${data.main.humidity}%`,
-              pressure: `${data.main.pressure} hPa`,
-              windSpeed: `${data.wind?.speed || 0} m/s`,
-              windDirection: data.wind?.deg ? `${data.wind.deg}°` : 'N/A',
-              visibility: data.visibility ? `${data.visibility / 1000} km` : 'N/A',
-              cloudiness: `${data.clouds.all}%`,
-              description: formatWeatherDescription(data.weather),
-              sunrise: new Date(data.sys.sunrise * 1000).toLocaleTimeString(),
-              sunset: new Date(data.sys.sunset * 1000).toLocaleTimeString(),
-              timestamp: new Date(data.dt * 1000).toISOString()
-            };
+            const umbrellaAdvice = getUmbrellaRecommendation(data.weather);
+            const activitySuggestions = getActivitySuggestions(data.main.temp, data.weather, data.wind?.speed || 0);
 
+            const weatherReport = `🌤️ **Weather for ${coords.name}**
+
+**Current Conditions:**
+• Temperature: ${formatTemperature(data.main.temp)} (feels like ${formatTemperature(data.main.feels_like)})
+• Conditions: ${formatWeatherDescription(data.weather)}
+• Humidity: ${data.main.humidity}%
+• Wind: ${data.wind?.speed || 0} m/s from ${data.wind?.deg ? data.wind.deg + '°' : 'N/A'}
+• Visibility: ${data.visibility ? (data.visibility / 1000).toFixed(1) + ' km' : 'N/A'}
+• Pressure: ${data.main.pressure} hPa
+• Cloudiness: ${data.clouds.all}%
+
+**Umbrella Recommendation:** ${umbrellaAdvice}
+
+**Activity Suggestions:**
+• ${activitySuggestions}
+
+🌅 Sunrise: ${new Date(data.sys.sunrise * 1000).toLocaleTimeString()}
+🌇 Sunset: ${new Date(data.sys.sunset * 1000).toLocaleTimeString()}
+
+*Last updated: ${new Date(data.dt * 1000).toLocaleString()}*`;
+
+            console.error(`[Weather] Successfully retrieved weather for: ${coords.name}`);
+            
             return {
               content: [
                 {
                   type: "text",
-                  text: `Current Weather in ${weather.location}:
-
-🌡️ Temperature: ${weather.temperature} (feels like ${weather.feelsLike})
-🌤️ Conditions: ${weather.description}
-💧 Humidity: ${weather.humidity}
-🌪️ Wind: ${weather.windSpeed} from ${weather.windDirection}
-☁️ Cloudiness: ${weather.cloudiness}
-👁️ Visibility: ${weather.visibility}
-📊 Pressure: ${weather.pressure}
-🌅 Sunrise: ${weather.sunrise}
-🌇 Sunset: ${weather.sunset}
-
-Last updated: ${weather.timestamp}`
+                  text: weatherReport
                 }
               ]
             };
           } catch (error: any) {
+            console.error(`[Weather] Error in get_current_weather:`, error.message);
+            
+            let errorMessage = "Unable to fetch weather data";
+            
+            if (error.response?.status === 401) {
+              errorMessage = "Invalid API key. Please check your OpenWeatherMap API key.";
+            } else if (error.response?.status === 404) {
+              errorMessage = `Location "${args?.location}" not found. Please check the spelling.`;
+            } else if (error.response?.data?.message) {
+              errorMessage = error.response.data.message;
+            }
+            
             return {
               content: [
                 {
                   type: "text",
-                  text: `Error getting current weather: ${error.response?.data?.message || error.message}`
+                  text: `❌ Weather Error: ${errorMessage}`
                 }
               ],
               isError: true
@@ -220,7 +263,7 @@ ${forecastText}`
               content: [
                 {
                   type: "text",
-                  text: `Error getting weather forecast: ${error.response?.data?.message || error.message}`
+                  text: `❌ Error getting weather forecast: ${error.response?.data?.message || error.message}`
                 }
               ],
               isError: true
@@ -251,7 +294,7 @@ ${forecastText}`
                 content: [
                   {
                     type: "text",
-                    text: `No active weather alerts for ${coords.name} ✅`
+                    text: `✅ No active weather alerts for ${coords.name}`
                   }
                 ]
               };
@@ -269,7 +312,7 @@ ${forecastText}`
               content: [
                 {
                   type: "text",
-                  text: `Weather Alerts for ${coords.name}:
+                  text: `⚠️ Weather Alerts for ${coords.name}:
 
 ${alertsText}`
                 }
@@ -293,7 +336,7 @@ ${alertsText}`
               content: [
                 {
                   type: "text",
-                  text: `Error getting weather alerts: ${error.response?.data?.message || error.message}`
+                  text: `❌ Error getting weather alerts: ${error.response?.data?.message || error.message}`
                 }
               ],
               isError: true
@@ -333,19 +376,19 @@ ${alertsText}`
             const winds = forecast.list.slice(0, 8).map((f: any) => f.wind?.speed || 0);
             const avgWind = winds.reduce((sum, wind) => sum + wind, 0) / winds.length;
 
-            const analysis = `Weather Trend Analysis for ${coords.name}:
+            const analysis = `📊 Weather Trend Analysis for ${coords.name}:
 
-📊 Current Conditions:
+**Current Conditions:**
 • Temperature: ${formatTemperature(current.main.temp)}
 • Conditions: ${formatWeatherDescription(current.weather)}
 • Wind: ${current.wind?.speed || 0} m/s
 
-📈 24-48 Hour Trends:
+**24-48 Hour Trends:**
 • Temperature trend: ${tempTrend} (avg: ${formatTemperature(avgTemp)})
 • Precipitation probability: ${Math.round(precipChance)}%
 • Average wind speed: ${Math.round(avgWind * 10) / 10} m/s
 
-🎯 Recommendations:
+**Recommendations:**
 ${precipChance > 50 ? '• Expect rain/snow - plan indoor activities' : '• Weather looks clear for outdoor activities'}
 ${avgWind > 5 ? '• Windy conditions expected - secure loose items' : '• Calm wind conditions'}
 ${tempTrend === 'rising' ? '• Temperatures warming up' : '• Temperatures cooling down'}`;
@@ -363,7 +406,7 @@ ${tempTrend === 'rising' ? '• Temperatures warming up' : '• Temperatures coo
               content: [
                 {
                   type: "text",
-                  text: `Error analyzing weather trends: ${error.response?.data?.message || error.message}`
+                  text: `❌ Error analyzing weather trends: ${error.response?.data?.message || error.message}`
                 }
               ],
               isError: true
@@ -379,12 +422,12 @@ ${tempTrend === 'rising' ? '• Temperatures warming up' : '• Temperatures coo
         tools: [
           {
             name: "get_current_weather",
-            description: "Get current weather conditions for a location",
+            description: "Get current weather conditions for a location with umbrella recommendation",
             inputSchema: CurrentWeatherSchema.schema
           },
           {
             name: "get_weather_forecast",
-            description: "Get weather forecast for a location",
+            description: "Get weather forecast for a location (1-5 days)",
             inputSchema: WeatherForecastSchema.schema
           },
           {
